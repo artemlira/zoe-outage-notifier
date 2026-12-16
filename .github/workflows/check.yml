@@ -14,6 +14,13 @@ jobs:
     timeout-minutes: 3
     steps:
       - uses: actions/checkout@v4
+      - name: Probe
+        continue-on-error: true
+        run: |
+          getent hosts www.zoe.com.ua || true
+          curl -sS -m 25 -o /dev/null -w "zoe: %{http_code} connect=%{time_connect}s total=%{time_total}s\n" -A "Mozilla/5.0" https://www.zoe.com.ua/outage/ || true
+          curl -sS -m 15 -o /dev/null -w "github: %{http_code}\n" https://api.github.com || true
+          echo "country: $(curl -sS -m 10 https://ipinfo.io/country || true)"
       - name: Check schedule and notify
         env:
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
