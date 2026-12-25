@@ -59,19 +59,23 @@ def render(title, date, upd, hours, was=None, note=None):
         if a > last: on.append((last, a))
         last = b
     if last < 1440: on.append((last, 1440))
-    line = lambda a, b: f"  ▫️ {fmt_min(a)}–{fmt_min(b)}  <i>({dur(b - a)})</i>"
-    out = [f"{title} <b>на {html.escape(date)}</b>", f"Черга <b>{QUEUE}</b>" + (f" · оновлено {upd}" if upd else ""), ""]
+    span = lambda a, b: f"{fmt_min(a)} – {fmt_min(b)}"
+    out = [f"🕯 <b>{span(a, b)}</b>" for a, b in off] or ["💡 <b>Відключень не заплановано</b>"]
+    out.append(f"{title} · {html.escape(date)}")
     if off:
-        out += ["🔴 <b>Без світла</b>"] + [line(a, b) for a, b in off]
-        out += ["", "🟢 <b>Зі світлом</b>"] + [line(a, b) for a, b in on]
-        out += ["", f"⏱ Всього без світла: <b>{dur(sum(b - a for a, b in off))}</b>"]
-    else:
-        out += ["🟢 <b>Відключень не заплановано</b>"]
+        out.append(f"без світла {dur(sum(b - a for a, b in off))}")
     if was:
-        out += ["", f"<i>Було: {html.escape(was)}</i>"]
+        out.append(f"Було: <s>{html.escape(was)}</s>")
     if note:
-        out += ["", f"<i>{note}</i>"]
-    out += ["", f'<a href="{URL}">zoe.com.ua/outage</a>']
+        out.append(f"<i>{note}</i>")
+    details = [f"Черга {QUEUE}"]
+    if off:
+        details.append("Зі світлом: " + ", ".join(span(a, b) for a, b in on))
+    if upd:
+        details.append(f"Оновлено: {upd}")
+    if not note:
+        details.append("Джерело: сайт обленерго")
+    out += ["", "<blockquote expandable>" + "\n".join(details) + "</blockquote>"]
     return "\n".join(out)
 
 MONTHS = ["січня", "лютого", "березня", "квітня", "травня", "червня", "липня",
@@ -89,7 +93,8 @@ def is_past(date_text):
     return d < today
 
 def send(cfg, text):
-    data = urllib.parse.urlencode({"chat_id": cfg["chat_id"], "text": text, "parse_mode": "HTML", "disable_web_page_preview": "true"}).encode()
+    data = urllib.parse.urlencode({"chat_id": cfg["chat_id"], "text": text, "parse_mode": "HTML", "disable_web_page_preview": "true",
+        "reply_markup": json.dumps({"inline_keyboard": [[{"text": "🌐 Графік на сайті", "url": URL}]]})}).encode()
     urllib.request.urlopen(
         f"https://api.telegram.org/bot{cfg['token']}/sendMessage", data, timeout=30).read()
 

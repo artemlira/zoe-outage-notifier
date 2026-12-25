@@ -50,13 +50,13 @@ def due(schedule, lead, done, now=None):
         key = f"{kind} {when:%Y-%m-%d %H:%M}"
         if not 0 < left <= lead or key in done:
             continue
+        minutes = max(1, round(left))
         if kind == "off":
-            text = f"⏰ <b>О {when:%H:%M} вимкнуть світло</b>\nЗалишилось {max(1, round(left))} хв"
-            if until:
-                text += f" · без світла до {until:%H:%M}"
+            span = f"{when:%H:%M} – {until:%H:%M}" if until else f"{when:%H:%M}"
+            text = f"🕯 <b>{span}</b>\n⏰ Вимкнуть світло через {minutes} хв"
         else:
-            text = f"💡 <b>О {when:%H:%M} увімкнуть світло</b>\nЗалишилось {max(1, round(left))} хв"
+            text = f"💡 <b>{when:%H:%M}</b>\n⏰ Увімкнуть світло через {minutes} хв"
             if until:
-                text += f" · світло буде до {until:%H:%M}"
+                text += f"\nСвітло буде до {until:%H:%M}"
         res.append((key, text))
     return res

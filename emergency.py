@@ -56,8 +56,8 @@ def messages(current, seen):
         title = TITLES.get(kind, "⚠️ Відключення")
         if key in seen:
             title += " · оновлено"
-        lines = [f"<b>{html.escape(title)}</b>", f"Початок: {html.escape(start or 'не вказано')}",
-                 f"Закінчення: {html.escape(end or 'ще не вказано')}"]
+        lines = [f"<b>{html.escape(start or 'час не вказано')} → {html.escape(end or 'ще невідомо')}</b>",
+                 html.escape(title)]
         res.append((key, end, "\n".join(lines)))
     return res
 

@@ -49,7 +49,7 @@ def select(posts, keywords, state, now):
 
 def message(post_id, text):
     short = text if len(text) <= 900 else text[:900].rsplit(" ", 1)[0] + "…"
-    return (f"📢 <b>Оголошення обленерго для вашого району</b>\n\n{html.escape(short)}\n\n"
+    return (f"📢 <b>Оголошення для вашого району</b>\n<blockquote expandable>{html.escape(short)}</blockquote>\n"
             f'<a href="https://t.me/{CHANNEL}/{post_id}">Повний пост</a>')
 
 def check(cfg, send, dry=False):
