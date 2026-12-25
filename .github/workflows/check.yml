@@ -14,24 +14,22 @@ jobs:
     timeout-minutes: 3
     steps:
       - uses: actions/checkout@v4
-      - name: Probe
-        continue-on-error: true
+      - name: Get state branch
         run: |
-          getent hosts www.zoe.com.ua || true
-          curl -sS -m 25 -o /dev/null -w "zoe: %{http_code} connect=%{time_connect}s total=%{time_total}s\n" -A "Mozilla/5.0" https://www.zoe.com.ua/outage/ || true
-          curl -sS -m 15 -o /dev/null -w "github: %{http_code}\n" https://api.github.com || true
-          echo "country: $(curl -sS -m 10 https://ipinfo.io/country || true)"
-      - name: Check schedule and notify
+          git fetch -q origin state
+          git worktree add -q "$RUNNER_TEMP/state" origin/state
+      - name: Check channel and notify
         env:
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-        run: python3 zoe_bot.py
+        run: python3 channel_bot.py "$RUNNER_TEMP/state"
       - name: Save state
         run: |
-          if [ -n "$(git status --porcelain state.json)" ]; then
+          cd "$RUNNER_TEMP/state"
+          if [ -n "$(git status --porcelain channel.json)" ]; then
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add state.json
-            git commit -m "Update state"
-            git push
+            git add channel.json
+            git commit -qm "Update channel state"
+            git push -q origin HEAD:state || { git pull -q --rebase origin state && git push -q origin HEAD:state; }
           fi
