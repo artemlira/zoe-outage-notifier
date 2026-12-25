@@ -12,5 +12,7 @@ announcements and outages at one address.
   `npx wrangler secret put GH_DISPATCH_TOKEN` (fine-grained token, this repository only,
   Actions: read and write).
 
+State about the address and area is kept in the Actions cache, not in the repository.
+
 Secrets: `TELEGRAM_TOKEN`, `TELEGRAM_CHAT_ID`, `ADDRESS` (JSON with `street` and `building`),
 `AREA` (JSON list of words that mark announcements as relevant).

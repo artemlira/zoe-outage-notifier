@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""The only sender. Runs on GitHub Actions; state lives in the `state` branch.
+"""The only sender. Runs on GitHub Actions.
+
+Schedule state is public and lives in the `state` branch. Anything derived from the address or
+the area stays in a private directory (the Actions cache) and is never counted in the log:
+in a public repository, the timing of those changes would help to guess the address.
 
 Sources: site_snapshot.json (uploaded by a machine in Ukraine, when it is on), the public
 channels and the utility's outage lookup app.
@@ -66,16 +70,19 @@ def news(state, posts, keywords, now):
 def load(path):
     return json.loads(path.read_text()) if path.exists() else {}
 
-def main(state_dir, dry):
-    path = state_dir / "cloud.json"
-    state = load(path)
+def main(state_dir, private_dir, dry):
+    path, private_path = state_dir / "cloud.json", private_dir / "private.json"
+    state, private = load(path), load(private_path)
+    for key in ("emergency", "announcements"):
+        state.pop(key, None)
+    private_dir.mkdir(parents=True, exist_ok=True)
     cfg = {"token": os.environ.get("TELEGRAM_TOKEN", ""), "chat_id": os.environ.get("TELEGRAM_CHAT_ID", "")}
     address = json.loads(os.environ.get("ADDRESS") or "{}")
     keywords = json.loads(os.environ.get("AREA") or "[]")
     now = datetime.datetime.now(ZoneInfo("Europe/Kyiv"))
     failed = []
 
-    def deliver(name, messages):
+    def deliver(name, messages, quiet=False):
         count = 0
         try:
             for text in messages:
@@ -85,9 +92,11 @@ def main(state_dir, dry):
         except Exception as e:  # one broken source must not silence the others
             failed.append(name)
             print(f"{name}: помилка {type(e).__name__}")
-        print(f"{name}: повідомлень {count}")
+        if not quiet:
+            print(f"{name}: повідомлень {count}")
         if not dry:
             path.write_text(json.dumps(state, ensure_ascii=False, sort_keys=True))
+            private_path.write_text(json.dumps(private, ensure_ascii=False, sort_keys=True))
 
     def site_and_channel():
         try:
@@ -105,17 +114,17 @@ def main(state_dir, dry):
     if address:
         def outages():
             data = emergency.fetch()
-            print(f"список відключень: записів {len(data)}")
-            yield from address_outages(state, data, address, cfg["token"] or "dry", now.date())
-        deliver("адреса", outages())
+            yield from address_outages(private, data, address, cfg["token"] or "dry", now.date())
+        deliver("адреса", outages(), quiet=True)
     if keywords:
         def area():
             posts = announcements.parse(announcements.fetch())
-            print(f"офіційний канал: постів {len(posts)}")
-            yield from news(state, posts, keywords, now)
-        deliver("оголошення", area())
+            yield from news(private, posts, keywords, now)
+        deliver("оголошення", area(), quiet=True)
     return 1 if len(failed) >= 3 else 0
 
 if __name__ == "__main__":
     args = [a for a in sys.argv[1:] if a != "--dry-run"]
-    sys.exit(main(Path(args[0] if args else "."), "--dry-run" in sys.argv))
+    state_dir = Path(args[0] if args else ".")
+    private_dir = Path(args[1]) if len(args) > 1 else state_dir / "private"
+    sys.exit(main(state_dir, private_dir, "--dry-run" in sys.argv))
