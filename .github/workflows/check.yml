@@ -26,10 +26,10 @@ jobs:
       - name: Save state
         run: |
           cd "$RUNNER_TEMP/state"
-          if [ -n "$(git status --porcelain channel.json)" ]; then
+          if [ -n "$(git status --porcelain)" ]; then
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add channel.json
-            git commit -qm "Update channel state"
+            git add -A
+            git commit -qm "Update backup state"
             git push -q origin HEAD:state || { git pull -q --rebase origin state && git push -q origin HEAD:state; }
           fi

@@ -9,13 +9,15 @@ GH = shutil.which("gh") or "/opt/homebrew/bin/gh"
 def gh(env, *args):
     return subprocess.run([GH, *args], env=env, capture_output=True, text=True, timeout=30, check=True).stdout
 
-def publish(cfg, hours_by_date):
+def publish(cfg, hours_by_date, reminded=()):
     """Keep a short history of hours per date; upload only when something is new."""
     history = json.loads(PUSHED.read_text()) if PUSHED.exists() else {}
     new = {}
     for date, hours in hours_by_date.items():
         seen = history.get(date, [])
         new[date] = seen if hours in seen else (seen + [hours])[-10:]
+    old = history.get("reminders", [])
+    new["reminders"] = (old + [k for k in reminded if k not in old])[-20:]
     if new == history:
         return
     token = gh(dict(os.environ), "auth", "token", "-u", cfg["github_user"]).strip()

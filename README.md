@@ -10,4 +10,4 @@ Sends Telegram messages when the outage schedule for queue 6.1 is published or c
 The `state` branch prevents duplicates: the local machine writes `site.json` (what it has
 already sent), the workflow writes `channel.json`.
 
-Secrets: `TELEGRAM_TOKEN`, `TELEGRAM_CHAT_ID`.
+Reminders are sent 30 minutes before the power goes off or comes back by the local machine, and\n20 minutes before by the workflow if the local machine did not. Scheduled workflows can be delayed.\n\nSecrets: `TELEGRAM_TOKEN`, `TELEGRAM_CHAT_ID`.

@@ -99,6 +99,26 @@ def share_state(cfg, cur):
     except Exception as e:
         print("Не вдалося передати стан у GitHub:", type(e).__name__)
 
+def remind():
+    """Runs even when the site is unreachable: it only needs the saved schedule."""
+    import reminders, backup_sync
+    cfg = json.loads(CONFIG.read_text())
+    if not STATE.exists():
+        return
+    schedule = {d: v["hours"] for d, v in json.loads(STATE.read_text()).items()}
+    log = DIR / "reminded.json"
+    done = json.loads(log.read_text()) if log.exists() else []
+    for key, text in reminders.due(schedule, int(cfg.get("remind_minutes", 30)), done):
+        send(cfg, text)
+        print(text)
+        done = (done + [key])[-20:]
+        log.write_text(json.dumps(done))
+    if cfg.get("github_repo") and done:
+        try:
+            backup_sync.publish(cfg, schedule, done)
+        except Exception as e:
+            print("Не вдалося передати стан у GitHub:", type(e).__name__)
+
 def main():
     dry = "--dry-run" in sys.argv
     test = "--test" in sys.argv
@@ -132,4 +152,9 @@ def main():
     return 0
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        code = main()
+    finally:
+        if not {"--dry-run", "--test"} & set(sys.argv):
+            remind()
+    sys.exit(code)

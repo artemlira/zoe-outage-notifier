@@ -3,6 +3,7 @@
 import html, json, os, re, sys, urllib.request
 from pathlib import Path
 
+import reminders
 import zoe_bot as z
 
 CHANNEL = "https://t.me/s/svitlo_zaporozhye"
@@ -35,6 +36,21 @@ def newest(found, count=2):
 def load(path):
     return json.loads(path.read_text()) if path.exists() else {}
 
+def remind(cfg, state_dir, site, channel, dry):
+    """Later than the Mac (20 min vs 30), so it only speaks when the Mac did not."""
+    schedule = {d: v[-1] for d, v in site.items() if d != "reminders" and v}
+    for date, hours in channel.items():
+        if z.intervals(hours) not in [z.intervals(h) for h in site.get(date, [])]:
+            schedule[date] = hours  # the channel knows something the Mac hasn't sent
+    path = state_dir / "reminded.json"
+    done = load(path) or []
+    for key, text in reminders.due(schedule, 20, done + site.get("reminders", [])):
+        print(text)
+        if not dry:
+            z.send(cfg, text)
+            done = (done + [key])[-20:]
+            path.write_text(json.dumps(done))
+
 def main(state_dir, dry):
     site, sent = load(state_dir / "site.json"), load(state_dir / "channel.json")
     cur = newest(parse(fetch()))
@@ -53,6 +69,7 @@ def main(state_dir, dry):
         print(message)
         if not dry:
             z.send(cfg, message)
+    remind(cfg, state_dir, site, result, dry)
     if not dry and result and result != sent:
         (state_dir / "channel.json").write_text(json.dumps(result, ensure_ascii=False))
     return 0 if cur else 1
