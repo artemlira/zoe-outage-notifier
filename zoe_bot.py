@@ -14,7 +14,7 @@ def fetch():
     req = urllib.request.Request(URL, headers={"User-Agent": "Mozilla/5.0"})
     return urllib.request.urlopen(req, timeout=30).read().decode("utf8", "replace")
 
-def parse(page):
+def parse(page, area=None):
     """Return {date_text: (updated_time, intervals)} using the newest block per date."""
     t = re.sub(r"<script.*?</script>|<style.*?</style>", "", page, flags=re.S)
     t = html.unescape(re.sub(r"<[^>]+>", "\n", t))
@@ -26,7 +26,8 @@ def parse(page):
         if m:
             upd = re.search(r"\(оновлено (\d\d:\d\d)\)", m.group(2))
             part = re.search(r"\((для мешканців[^)]*)\)", m.group(2))
-            key = m.group(1).lower() + (f" ({part.group(1)})" if part else "")
+            own = part and area and area in part.group(1)
+            key = m.group(1).lower() + (f" ({part.group(1)})" if part and not own else "")
             cur = (key, upd.group(1) if upd else "")
             continue
         if ln.startswith(("ПРОГНОЗ ГПВ", "ОНОВЛЕНО ГПВ")):
@@ -99,6 +100,51 @@ def share_state(cfg, cur):
     except Exception as e:
         print("Не вдалося передати стан у GitHub:", type(e).__name__)
 
+def remind():
+    """Runs even when the site is unreachable: it only needs the saved schedule."""
+    import reminders, backup_sync
+    cfg = json.loads(CONFIG.read_text())
+    if not STATE.exists():
+        return
+    schedule = {d: v["hours"] for d, v in json.loads(STATE.read_text()).items()}
+    log = DIR / "reminded.json"
+    done = json.loads(log.read_text()) if log.exists() else []
+    for key, text in reminders.due(schedule, int(cfg.get("remind_minutes", 30)), done):
+        send(cfg, text)
+        print(text)
+        done = (done + [key])[-20:]
+        log.write_text(json.dumps(done))
+    if cfg.get("github_repo") and done:
+        try:
+            backup_sync.publish(cfg, schedule, done)
+        except Exception as e:
+            print("Не вдалося передати стан у GitHub:", type(e).__name__)
+
+def check_emergency():
+    """A failure here must not stop schedule messages or reminders."""
+    try:
+        import emergency
+        emergency.check(json.loads(CONFIG.read_text()), send)
+    except Exception as e:
+        print("Не вдалося перевірити аварійні відключення:", type(e).__name__)
+
+def check_announcements():
+    try:
+        import announcements
+        announcements.check(json.loads(CONFIG.read_text()), send)
+    except Exception as e:
+        print("Не вдалося перевірити оголошення:", type(e).__name__)
+
+def collect():
+    """Collector mode: GitHub sends the messages, this machine only supplies the site data."""
+    import backup_sync
+    cfg = json.loads(CONFIG.read_text())
+    cur = {d: v for d, v in parse(fetch(), cfg.get("area_block")).items()
+           if "(" not in d and not is_past(d)}
+    if cur and backup_sync.publish_snapshot(cfg, {d: list(v) for d, v in cur.items()}):
+        print("Передано на GitHub:", ", ".join(cur))
+    return 0
+
 def main():
     dry = "--dry-run" in sys.argv
     test = "--test" in sys.argv
@@ -107,7 +153,7 @@ def main():
     cfg["chat_id"] = os.environ.get("TELEGRAM_CHAT_ID", cfg.get("chat_id", ""))
     if not dry and not str(cfg.get('chat_id','')).lstrip('-').isdigit():
         print('config.json не заповнений: запустіть python3 setup.py'); return 2
-    cur = parse(fetch())
+    cur = parse(fetch(), cfg.get("area_block"))
     if not cur:
         print("Не знайдено графік для черги", QUEUE); return 1
     if test:
@@ -132,4 +178,14 @@ def main():
     return 0
 
 if __name__ == "__main__":
-    sys.exit(main())
+    flags = {"--dry-run", "--test"} & set(sys.argv)
+    if not flags and CONFIG.exists() and json.loads(CONFIG.read_text()).get("collector_only"):
+        sys.exit(collect())
+    try:
+        code = main()
+    finally:
+        if not {"--dry-run", "--test"} & set(sys.argv):
+            check_emergency()
+            check_announcements()
+            remind()
+    sys.exit(code)

@@ -1,13 +1,18 @@
 # Zoe outage notifier
 
-Sends Telegram messages when the outage schedule for queue 6.1 is published or changed.
+Telegram notifications about power outages for queue 6.1: schedules, reminders, utility
+announcements and outages at one address.
 
-- `zoe_bot.py`: primary source, https://www.zoe.com.ua/outage/. The site is reachable only
-  from Ukraine, so this runs on a local machine.
-- `channel_bot.py`: backup that runs on GitHub Actions and reads the public channel
-  https://t.me/s/svitlo_zaporozhye. It can lag behind the site.
+- `cloud_bot.py` runs on GitHub Actions and is the only sender.
+- The site https://www.zoe.com.ua/outage/ is reachable only from Ukraine. A machine there runs
+  `zoe_bot.py` with `collector_only` in its config and uploads the schedule to the `state`
+  branch. Without it the public channel is used, which can lag behind the site.
+- `worker/` is a Cloudflare cron that starts the workflow every 5 minutes.
+  Deploy with `npx wrangler deploy` and set `GH_DISPATCH_TOKEN` with
+  `npx wrangler secret put GH_DISPATCH_TOKEN` (fine-grained token, this repository only,
+  Actions: read and write).
 
-The `state` branch prevents duplicates: the local machine writes `site.json` (what it has
-already sent), the workflow writes `channel.json`.
+State about the address and area is kept encrypted in the Actions cache, not in the repository.
 
-Secrets: `TELEGRAM_TOKEN`, `TELEGRAM_CHAT_ID`.
+Secrets: `TELEGRAM_TOKEN`, `TELEGRAM_CHAT_ID`, `ADDRESS` (JSON with `street` and `building`),
+`AREA` (JSON list of words that mark announcements as relevant).

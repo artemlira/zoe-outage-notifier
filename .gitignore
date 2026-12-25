@@ -1,5 +1,12 @@
 config.json
 state.json
 pushed.json
+snapshot.json
+emergency.json
+announcements.json
+reminded.json
 bot.log
 __pycache__/
+.wrangler/
+private/
+private.bin
