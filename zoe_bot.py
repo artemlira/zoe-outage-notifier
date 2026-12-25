@@ -60,10 +60,13 @@ def render(title, date, upd, hours, was=None, note=None):
         last = b
     if last < 1440: on.append((last, 1440))
     line = lambda a, b: f"  ▫️ {fmt_min(a)}–{fmt_min(b)}  <i>({dur(b - a)})</i>"
-    out = [f"{title} <b>на {html.escape(date)}</b>", f"Черга <b>{QUEUE}</b>" + (f" · оновлено {upd}" if upd else ""), "",
-           "🔴 <b>Без світла</b>"] + [line(a, b) for a, b in off]
-    out += ["", "🟢 <b>Зі світлом</b>"] + [line(a, b) for a, b in on]
-    out += ["", f"⏱ Всього без світла: <b>{dur(sum(b - a for a, b in off))}</b>"]
+    out = [f"{title} <b>на {html.escape(date)}</b>", f"Черга <b>{QUEUE}</b>" + (f" · оновлено {upd}" if upd else ""), ""]
+    if off:
+        out += ["🔴 <b>Без світла</b>"] + [line(a, b) for a, b in off]
+        out += ["", "🟢 <b>Зі світлом</b>"] + [line(a, b) for a, b in on]
+        out += ["", f"⏱ Всього без світла: <b>{dur(sum(b - a for a, b in off))}</b>"]
+    else:
+        out += ["🟢 <b>Відключень не заплановано</b>"]
     if was:
         out += ["", f"<i>Було: {html.escape(was)}</i>"]
     if note:

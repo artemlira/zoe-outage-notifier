@@ -6,7 +6,9 @@ announcements and outages at one address.
 - `cloud_bot.py` runs on GitHub Actions and is the only sender.
 - The site https://www.zoe.com.ua/outage/ is reachable only from Ukraine. A machine there runs
   `zoe_bot.py` with `collector_only` in its config and uploads the schedule to the `state`
-  branch. Without it the public channel is used, which can lag behind the site.
+  branch. Without it an open copy of the site is used
+  (https://github.com/milkmann/gpv-zoe-zaporizhzhia, a third-party project), then the public
+  channel. Both can lag behind the site.
 - `worker/` is a Cloudflare cron that starts the workflow every 5 minutes.
   Deploy with `npx wrangler deploy` and set `GH_DISPATCH_TOKEN` with
   `npx wrangler secret put GH_DISPATCH_TOKEN` (fine-grained token, this repository only,
