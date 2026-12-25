@@ -28,3 +28,22 @@ def publish(cfg, hours_by_date, reminded=()):
     gh(env, "api", "-X", "PUT", api, "-f", "message=Update site state", "-f", "branch=state",
        "-f", f"content={content}", "-f", f"sha={sha}")
     PUSHED.write_text(json.dumps(new, ensure_ascii=False))
+
+def publish_snapshot(cfg, schedule):
+    """Upload what the site shows now and wake the workflow. Does nothing if unchanged."""
+    local = DIR / "snapshot.json"
+    body = json.dumps(schedule, ensure_ascii=False, sort_keys=True)
+    if local.exists() and local.read_text() == body:
+        return False
+    token = gh(dict(os.environ), "auth", "token", "-u", cfg["github_user"]).strip()
+    env = dict(os.environ, GH_TOKEN=token)
+    api = f"repos/{cfg['github_repo']}/contents/site_snapshot.json"
+    try:
+        sha = ["-f", "sha=" + json.loads(gh(env, "api", f"{api}?ref=state"))["sha"]]
+    except subprocess.CalledProcessError:
+        sha = []  # first upload
+    gh(env, "api", "-X", "PUT", api, "-f", "message=Update site snapshot", "-f", "branch=state",
+       "-f", "content=" + base64.b64encode(body.encode()).decode(), *sha)
+    local.write_text(body)
+    gh(env, "workflow", "run", "check.yml", "--repo", cfg["github_repo"])
+    return True
