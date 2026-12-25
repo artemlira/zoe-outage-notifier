@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Monitors zoe.com.ua/outage for queue changes and notifies via Telegram."""
-import html, json, os, re, sys, urllib.parse, urllib.request
+import datetime, html, json, os, re, sys, urllib.parse, urllib.request
+from zoneinfo import ZoneInfo
 from pathlib import Path
 
 DIR = Path(__file__).resolve().parent
@@ -20,9 +21,16 @@ def parse(page):
     lines = [x.strip() for x in t.split("\n") if x.strip()]
     res, cur = {}, None
     for ln in lines:
-        m = re.match(r"ОНОВЛЕНО ГПВ НА (.+?) ПО .*?\(оновлено (\d\d:\d\d)\)", ln)
+        # "ОНОВЛЕНО ГПВ НА 25 ГРУДНЯ ПО ..." and "26 ГРУДНЯ ПО ... ДІЯТИМУТЬ ГПВ"
+        m = re.match(r"(?:ОНОВЛЕНО ГПВ НА )?(\d{1,2} [А-ЯІЇЄҐ]+) ПО ЗАПОРІЗЬКІЙ ОБЛАСТІ(.*)", ln)
         if m:
-            cur = (m.group(1).lower(), m.group(2))
+            upd = re.search(r"\(оновлено (\d\d:\d\d)\)", m.group(2))
+            part = re.search(r"\((для мешканців[^)]*)\)", m.group(2))
+            key = m.group(1).lower() + (f" ({part.group(1)})" if part else "")
+            cur = (key, upd.group(1) if upd else "")
+            continue
+        if ln.startswith(("ПРОГНОЗ ГПВ", "ОНОВЛЕНО ГПВ")):
+            cur = None  # header without a parsable queue schedule
             continue
         m = re.match(rf"{re.escape(QUEUE)}:\s*(.+)", ln)
         if m and cur and cur[0] not in res:
@@ -43,7 +51,7 @@ def dur(m):
 def intervals(hours):
     return [(to_min(a), to_min(b)) for a, b in re.findall(r"(\d\d:\d\d)\s*[–-]\s*(\d\d:\d\d)", hours)]
 
-def render(title, date, upd, hours, was=None):
+def render(title, date, upd, hours, was=None, note=None):
     off = intervals(hours)
     on, last = [], 0
     for a, b in off:
@@ -51,19 +59,45 @@ def render(title, date, upd, hours, was=None):
         last = b
     if last < 1440: on.append((last, 1440))
     line = lambda a, b: f"  ▫️ {fmt_min(a)}–{fmt_min(b)}  <i>({dur(b - a)})</i>"
-    out = [f"{title} <b>на {html.escape(date)}</b>", f"Черга <b>{QUEUE}</b> · оновлено {upd}", "",
+    out = [f"{title} <b>на {html.escape(date)}</b>", f"Черга <b>{QUEUE}</b>" + (f" · оновлено {upd}" if upd else ""), "",
            "🔴 <b>Без світла</b>"] + [line(a, b) for a, b in off]
     out += ["", "🟢 <b>Зі світлом</b>"] + [line(a, b) for a, b in on]
     out += ["", f"⏱ Всього без світла: <b>{dur(sum(b - a for a, b in off))}</b>"]
     if was:
         out += ["", f"<i>Було: {html.escape(was)}</i>"]
+    if note:
+        out += ["", f"<i>{note}</i>"]
     out += ["", f'<a href="{URL}">zoe.com.ua/outage</a>']
     return "\n".join(out)
+
+MONTHS = ["січня", "лютого", "березня", "квітня", "травня", "червня", "липня",
+          "серпня", "вересня", "жовтня", "листопада", "грудня"]
+
+def is_past(date_text):
+    """True if the schedule date (e.g. '15 грудня') is before today in Kyiv."""
+    m = re.match(r"(\d+)\s+(\S+)", date_text)
+    if not m or m.group(2) not in MONTHS:
+        return False
+    today = datetime.datetime.now(ZoneInfo("Europe/Kyiv")).date()
+    d = datetime.date(today.year, MONTHS.index(m.group(2)) + 1, int(m.group(1)))
+    if (d - today).days < -180:
+        d = d.replace(year=today.year + 1)
+    return d < today
 
 def send(cfg, text):
     data = urllib.parse.urlencode({"chat_id": cfg["chat_id"], "text": text, "parse_mode": "HTML", "disable_web_page_preview": "true"}).encode()
     urllib.request.urlopen(
         f"https://api.telegram.org/bot{cfg['token']}/sendMessage", data, timeout=30).read()
+
+def share_state(cfg, cur):
+    """Publish what was sent to the repo, so the channel backup skips it."""
+    if not cfg.get("github_repo"):
+        return
+    try:
+        import backup_sync
+        backup_sync.publish(cfg, {d: v[1] for d, v in cur.items()})
+    except Exception as e:
+        print("Не вдалося передати стан у GitHub:", type(e).__name__)
 
 def main():
     dry = "--dry-run" in sys.argv
@@ -80,7 +114,9 @@ def main():
         d, (u, h) = next(iter(cur.items())); send(cfg, render("🧪 Тест · бот працює", d, u, h)); return 0
     old = json.loads(STATE.read_text()) if STATE.exists() else {}
     msgs = []
-    cur = dict(list(cur.items())[:2])  # two newest dates only
+    cur = {d: v for d, v in cur.items() if not is_past(d)}
+    newest = list(dict.fromkeys(d.split(" (")[0] for d in cur))[:2]  # two newest dates only
+    cur = {d: v for d, v in cur.items() if d.split(" (")[0] in newest}
     for date, (upd, hours) in cur.items():
         prev = old.get(date)
         if prev is None:
@@ -92,6 +128,7 @@ def main():
         if not dry: send(cfg, m)
     if not dry:
         STATE.write_text(json.dumps({d: {"hours": h} for d, (u, h) in cur.items()}, ensure_ascii=False))
+        share_state(cfg, cur)
     return 0
 
 if __name__ == "__main__":

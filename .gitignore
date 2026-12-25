@@ -1,3 +1,5 @@
 config.json
+state.json
+pushed.json
 bot.log
 __pycache__/
