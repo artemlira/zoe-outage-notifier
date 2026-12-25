@@ -12,16 +12,25 @@ import datetime, hashlib, hmac, json, os, sys
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-import announcements, channel_bot, emergency, reminders
+import announcements, channel_bot, emergency, mirror, reminders
 import zoe_bot as z
 
 def same(a, b):
     return z.intervals(a) == z.intervals(b)
 
-def schedules(state, site, channel):
+NOTES = {"mirror": mirror.NOTE, "channel": channel_bot.NOTE}
+STALE_HOURS = 12  # an older copy may have stopped updating, so the channel is heard too
+
+def backup(mirrored, channel, age):
+    """The open copy of the site first; the channel for what it lacks or when it is old."""
+    if age is None or not -1 <= age <= STALE_HOURS:  # a date in the future is not fresh
+        return mirrored, channel
+    return mirrored, {d: h for d, h in channel.items() if d not in mirrored}
+
+def schedules(state, site, mirrored, channel):
     """Messages for new or changed hours. A source only speaks when its own value changes."""
     sent = state.setdefault("sent", {})
-    for source, values in (("site", site), ("channel", channel)):
+    for source, values in (("site", site), ("mirror", mirrored), ("channel", channel)):
         seen = state.setdefault(source, {})
         for date, (upd, hours) in values.items():
             if z.is_past(date):
@@ -31,14 +40,14 @@ def schedules(state, site, channel):
             seen[date] = hours
             if unchanged or (history and same(history[-1], hours)):
                 continue
-            # the channel lags: hours it repeats after the site moved on are old news
-            if source == "channel" and any(same(h, hours) for h in history):
+            # backups lag: hours they repeat after the site moved on are old news
+            if source != "site" and any(same(h, hours) for h in history):
                 continue
             title = "🔄 Графік змінено" if history else "⚡ Опубліковано графік"
-            note = channel_bot.NOTE if source == "channel" else None
+            note = NOTES.get(source)
             yield z.render(title, date, upd, hours, history[-1] if history else None, note)
             sent[date] = (history + [hours])[-10:]
-    for part in ("sent", "site", "channel"):
+    for part in ("sent", "site", "mirror", "channel"):
         state[part] = {d: v for d, v in state.get(part, {}).items() if not z.is_past(d)}
 
 def due_reminders(state, now=None):
@@ -130,18 +139,24 @@ def main(state_dir, private_dir, dry):
             path.write_text(json.dumps(state, ensure_ascii=False, sort_keys=True))
             private_path.write_bytes(seal(private, secret))
 
-    def site_and_channel():
-        try:
-            found = channel_bot.parse(channel_bot.fetch())
-        except Exception as e:
-            print(f"канал: помилка {type(e).__name__}")
-            failed.append("канал")
-            found = {}
+    def all_sources():
+        def read(name, get):
+            try:
+                return get()
+            except Exception as e:
+                print(f"{name}: помилка {type(e).__name__}")
+                failed.append(name)
+        data = read("копія сайту", mirror.fetch)
+        mirrored = read("копія сайту", lambda: mirror.parse(data)) if data else None
+        channel = read("канал", lambda: channel_bot.parse(channel_bot.fetch())) or {}
+        age = read("копія сайту", lambda: mirror.age_hours(data)) if mirrored else None
+        mirrored, channel = backup(mirrored or {}, channel, age)
         site = load(state_dir / "site_snapshot.json")
-        print(f"джерела: сайт {len(site)}, канал {len(found)}")
-        yield from schedules(state, site, {d: ["", h] for d, h in found.items()})
+        print(f"джерела: сайт {len(site)}, копія {len(mirrored)}, канал {len(channel)}")
+        unknown = lambda values: {d: ["", h] for d, h in values.items()}
+        yield from schedules(state, site, unknown(mirrored), unknown(channel))
 
-    deliver("графік", site_and_channel())
+    deliver("графік", all_sources())
     deliver("нагадування", due_reminders(state))
     if address:
         def outages():
