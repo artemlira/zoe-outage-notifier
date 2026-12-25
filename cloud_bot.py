@@ -70,15 +70,46 @@ def news(state, posts, keywords, now):
 def load(path):
     return json.loads(path.read_text()) if path.exists() else {}
 
+SIZE = 32 * 1024  # every private file has the same size, whatever it holds
+
+def keystream(key, nonce, length):
+    blocks = (hmac.new(key, nonce + i.to_bytes(4, "big"), hashlib.sha256).digest()
+              for i in range(length // 32 + 1))
+    return b"".join(blocks)[:length]
+
+def keys(secret):
+    return [hmac.new(secret.encode(), use, hashlib.sha256).digest() for use in (b"encrypt", b"verify")]
+
+def seal(data, secret):
+    """Encrypt-then-MAC: the Actions cache of a public repository is not a private place."""
+    encrypt, verify = keys(secret)
+    plain = json.dumps(data, ensure_ascii=False).encode().ljust(SIZE, b" ")
+    nonce = os.urandom(16)
+    body = nonce + bytes(a ^ b for a, b in zip(plain, keystream(encrypt, nonce, len(plain))))
+    return body + hmac.new(verify, body, hashlib.sha256).digest()
+
+def unseal(path, secret):
+    if not path.exists():
+        return {}
+    encrypt, verify = keys(secret)
+    blob = path.read_bytes()
+    body, tag = blob[:-32], blob[-32:]
+    if not hmac.compare_digest(tag, hmac.new(verify, body, hashlib.sha256).digest()):
+        return {}
+    nonce, data = body[:16], body[16:]
+    return json.loads(bytes(a ^ b for a, b in zip(data, keystream(encrypt, nonce, len(data)))))
+
 def main(state_dir, private_dir, dry):
-    path, private_path = state_dir / "cloud.json", private_dir / "private.json"
-    state, private = load(path), load(private_path)
+    path, private_path = state_dir / "cloud.json", private_dir / "private.bin"
+    state = load(path)
     for key in ("emergency", "announcements"):
         state.pop(key, None)
     private_dir.mkdir(parents=True, exist_ok=True)
     cfg = {"token": os.environ.get("TELEGRAM_TOKEN", ""), "chat_id": os.environ.get("TELEGRAM_CHAT_ID", "")}
     address = json.loads(os.environ.get("ADDRESS") or "{}")
     keywords = json.loads(os.environ.get("AREA") or "[]")
+    secret = cfg["token"] or "dry-run"
+    private = unseal(private_path, secret)
     now = datetime.datetime.now(ZoneInfo("Europe/Kyiv"))
     failed = []
 
@@ -91,12 +122,13 @@ def main(state_dir, private_dir, dry):
                 count += 1
         except Exception as e:  # one broken source must not silence the others
             failed.append(name)
-            print(f"{name}: помилка {type(e).__name__}")
+            # naming a private source would show that it had something to say
+            print("помилка одного з джерел" if quiet else f"{name}: помилка {type(e).__name__}")
         if not quiet:
             print(f"{name}: повідомлень {count}")
         if not dry:
             path.write_text(json.dumps(state, ensure_ascii=False, sort_keys=True))
-            private_path.write_text(json.dumps(private, ensure_ascii=False, sort_keys=True))
+            private_path.write_bytes(seal(private, secret))
 
     def site_and_channel():
         try:
@@ -114,7 +146,7 @@ def main(state_dir, private_dir, dry):
     if address:
         def outages():
             data = emergency.fetch()
-            yield from address_outages(private, data, address, cfg["token"] or "dry", now.date())
+            yield from address_outages(private, data, address, secret, now.date())
         deliver("адреса", outages(), quiet=True)
     if keywords:
         def area():

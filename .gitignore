@@ -9,4 +9,4 @@ bot.log
 __pycache__/
 .wrangler/
 private/
-private.json
+private.bin
