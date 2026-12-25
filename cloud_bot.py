@@ -23,7 +23,7 @@ STALE_HOURS = 12  # an older copy may have stopped updating, so the channel is h
 
 def backup(mirrored, channel, age):
     """The open copy of the site first; the channel for what it lacks or when it is old."""
-    if age is None or age > STALE_HOURS:
+    if age is None or not -1 <= age <= STALE_HOURS:  # a date in the future is not fresh
         return mirrored, channel
     return mirrored, {d: h for d, h in channel.items() if d not in mirrored}
 
@@ -149,7 +149,7 @@ def main(state_dir, private_dir, dry):
         data = read("копія сайту", mirror.fetch)
         mirrored = read("копія сайту", lambda: mirror.parse(data)) if data else None
         channel = read("канал", lambda: channel_bot.parse(channel_bot.fetch())) or {}
-        age = mirror.age_hours(data) if mirrored else None
+        age = read("копія сайту", lambda: mirror.age_hours(data)) if mirrored else None
         mirrored, channel = backup(mirrored or {}, channel, age)
         site = load(state_dir / "site_snapshot.json")
         print(f"джерела: сайт {len(site)}, копія {len(mirrored)}, канал {len(channel)}")
