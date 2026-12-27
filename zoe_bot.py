@@ -147,10 +147,12 @@ def collect():
     """Collector mode: GitHub sends the messages, this machine only supplies the site data."""
     import backup_sync
     cfg = json.loads(CONFIG.read_text())
-    cur = {d: v for d, v in parse(fetch(), cfg.get("area_block")).items()
-           if "(" not in d and not is_past(d)}
-    if cur and backup_sync.publish_snapshot(cfg, {d: list(v) for d, v in cur.items()}):
-        print("Передано на GitHub:", ", ".join(cur))
+    page = fetch()
+    # the owner's hours may include district-only updates; the general ones are for the channel
+    for name, area in (("site_snapshot", cfg.get("area_block")), ("site_general", None)):
+        cur = {d: list(v) for d, v in parse(page, area).items() if "(" not in d and not is_past(d)}
+        if cur and backup_sync.publish_snapshot(cfg, cur, name):
+            print("Передано на GitHub:", name, ", ".join(cur))
     return 0
 
 def main():

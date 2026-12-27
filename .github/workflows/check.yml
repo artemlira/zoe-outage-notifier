@@ -30,6 +30,7 @@ jobs:
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           ADDRESS: ${{ secrets.ADDRESS }}
           AREA: ${{ secrets.AREA }}
+          TELEGRAM_CHANNEL: ${{ secrets.TELEGRAM_CHANNEL }}
           TZ: Europe/Kyiv
         run: python3 cloud_bot.py "$RUNNER_TEMP/state" private
       - name: Save private state
