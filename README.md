@@ -19,7 +19,7 @@ State about the address and area is kept encrypted in the Actions cache, not in 
 Secrets: `TELEGRAM_TOKEN`, `TELEGRAM_CHAT_ID`, `ADDRESS` (JSON with `street` and `building`),
 `AREA` (JSON list of words that mark announcements as relevant).
 
-Optional secret `TELEGRAM_CHANNEL`: copy every message to a channel where the bot is an admin. That
+Optional secret `TELEGRAM_CHANNEL`: send every message to a channel where the bot is an admin, instead of the owner's chat. That
 includes outage and announcement messages chosen by the owner's address and area.
 
 The Worker also answers the channel's "today" and "tomorrow" buttons (Telegram webhook). It needs the

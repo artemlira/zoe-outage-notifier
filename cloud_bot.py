@@ -126,15 +126,15 @@ def main(state_dir, private_dir, dry):
     failed = []
 
     channel_id = os.environ.get("TELEGRAM_CHANNEL")
+    # with a channel set it is the only recipient, so nothing arrives twice
+    target = {"token": cfg["token"], "chat_id": channel_id or cfg["chat_id"]}
 
     def deliver(name, messages, quiet=False, prefix=""):
         count = 0
         try:
             for text in messages:
                 if not dry:
-                    z.send(cfg, text)
-                    if channel_id:
-                        post(prefix + text, quiet)
+                    z.send(target, prefix + text if channel_id else text)
                 count += 1
         except Exception as e:  # one broken source must not silence the others
             failed.append(name)
@@ -145,13 +145,6 @@ def main(state_dir, private_dir, dry):
         if not dry:
             path.write_text(json.dumps(state, ensure_ascii=False, sort_keys=True))
             private_path.write_bytes(seal(private, secret))
-
-    def post(text, quiet):
-        try:  # the channel is a copy: its failure must not repeat or drop the personal message
-            z.send({"token": cfg["token"], "chat_id": channel_id}, text)
-        except Exception as e:
-            if not quiet:  # even a failure would show that a private message existed
-                print(f"канал: помилка {type(e).__name__}")
 
     def all_sources():
         def read(name, get):
