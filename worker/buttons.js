@@ -16,7 +16,7 @@ export function dayName(offset, now = new Date()) {
 
 const minutes = (t) => +t.slice(0, 2) * 60 + +t.slice(3);
 
-export function describe(date, hours) {
+export function describe(date, hours, partial = false) {
   if (hours === undefined) return `Графік на ${date} ще не опубліковано.`;
   const spans = [...hours.matchAll(/(\d\d:\d\d)\s*[–-]\s*(\d\d:\d\d)/g)];
   if (!spans.length) return `📅 ${date}, черга ${QUEUE}\n💡 Відключень не заплановано`;
@@ -24,7 +24,8 @@ export function describe(date, hours) {
   const length = [total >= 60 && `${Math.floor(total / 60)} год`, total % 60 && `${total % 60} хв`];
   const lines = spans.map(([, a, b]) => `🕯 ${a} – ${b}`);
   // Telegram allows 200 characters in a popup
-  return [`📅 ${date}, черга ${QUEUE}`, ...lines, `Без світла: ${length.filter(Boolean).join(" ")}`]
+  const tail = partial ? ["📍 Лише для частини міста"] : [];
+  return [`📅 ${date}, черга ${QUEUE}`, ...lines, `Без світла: ${length.filter(Boolean).join(" ")}`, ...tail]
     .join("\n").slice(0, 200);
 }
 
@@ -33,7 +34,7 @@ async function published(repo) {
     cf: { cacheTtl: 60 },
   });
   if (!res.ok) throw new Error(`state: ${res.status}`);
-  return (await res.json()).public?.sent ?? {};
+  return res.json();
 }
 
 export async function handleUpdate(request, env) {
@@ -48,7 +49,8 @@ export async function handleUpdate(request, env) {
   let text;
   try {
     const date = dayName(offset);
-    text = describe(date, (await published(env.REPO))[date]?.at(-1));
+    const state = await published(env.REPO);
+    text = describe(date, state.sent?.[date]?.at(-1), state.partial?.includes(date));
   } catch {
     text = "Не вдалося отримати графік. Спробуйте за хвилину.";
   }
