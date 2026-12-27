@@ -19,6 +19,9 @@ def same(a, b):
     return z.intervals(a) == z.intervals(b)
 
 NOTES = {"mirror": mirror.NOTE, "channel": channel_bot.NOTE}
+# the owner's hours can differ from the queue's general ones; channel readers must see that
+PARTIAL = "📍 Ці години діють не для всієї черги, а лише для частини міста"
+SOME_BUILDINGS = "📍 Стосується лише окремих будинків\n"
 STALE_HOURS = 12  # an older copy may have stopped updating, so the channel is heard too
 
 def backup(mirrored, channel, age):
@@ -27,7 +30,7 @@ def backup(mirrored, channel, age):
         return mirrored, channel
     return mirrored, {d: h for d, h in channel.items() if d not in mirrored}
 
-def schedules(state, site, mirrored, channel):
+def schedules(state, site, mirrored, channel, partial=()):
     """Messages for new or changed hours. A source only speaks when its own value changes."""
     sent = state.setdefault("sent", {})
     for source, values in (("site", site), ("mirror", mirrored), ("channel", channel)):
@@ -44,7 +47,7 @@ def schedules(state, site, mirrored, channel):
             if source != "site" and any(same(h, hours) for h in history):
                 continue
             title = "🔄 Графік змінено" if history else "⚡ Опубліковано графік"
-            note = NOTES.get(source)
+            note = PARTIAL if source == "site" and date in partial else NOTES.get(source)
             yield z.render(title, date, upd, hours, history[-1] if history else None, note)
             sent[date] = (history + [hours])[-10:]
     for part in ("sent", "site", "mirror", "channel"):
@@ -111,7 +114,7 @@ def unseal(path, secret):
 def main(state_dir, private_dir, dry):
     path, private_path = state_dir / "cloud.json", private_dir / "private.bin"
     state = load(path)
-    for key in ("emergency", "announcements"):
+    for key in ("emergency", "announcements", "public"):
         state.pop(key, None)
     private_dir.mkdir(parents=True, exist_ok=True)
     cfg = {"token": os.environ.get("TELEGRAM_TOKEN", ""), "chat_id": os.environ.get("TELEGRAM_CHAT_ID", "")}
@@ -122,12 +125,16 @@ def main(state_dir, private_dir, dry):
     now = datetime.datetime.now(ZoneInfo("Europe/Kyiv"))
     failed = []
 
-    def deliver(name, messages, quiet=False, to=cfg):
+    channel_id = os.environ.get("TELEGRAM_CHANNEL")
+
+    def deliver(name, messages, quiet=False, prefix=""):
         count = 0
         try:
             for text in messages:
                 if not dry:
-                    z.send(to, text)
+                    z.send(cfg, text)
+                    if channel_id:
+                        post(prefix + text, quiet)
                 count += 1
         except Exception as e:  # one broken source must not silence the others
             failed.append(name)
@@ -139,7 +146,12 @@ def main(state_dir, private_dir, dry):
             path.write_text(json.dumps(state, ensure_ascii=False, sort_keys=True))
             private_path.write_bytes(seal(private, secret))
 
-    backups = {}
+    def post(text, quiet):
+        try:  # the channel is a copy: its failure must not repeat or drop the personal message
+            z.send({"token": cfg["token"], "chat_id": channel_id}, text)
+        except Exception as e:
+            if not quiet:  # even a failure would show that a private message existed
+                print(f"канал: помилка {type(e).__name__}")
 
     def all_sources():
         def read(name, get):
@@ -156,23 +168,18 @@ def main(state_dir, private_dir, dry):
         site = load(state_dir / "site_snapshot.json")
         print(f"джерела: сайт {len(site)}, копія {len(mirrored)}, канал {len(channel)}")
         unknown = lambda values: {d: ["", h] for d, h in values.items()}
-        backups.update(mirrored=unknown(mirrored), channel=unknown(channel))
-        yield from schedules(state, site, **backups)
+        general = load(state_dir / "site_general.json")
+        partial = [d for d, v in site.items() if d in general and not same(v[1], general[d][1])]
+        state["partial"] = partial
+        yield from schedules(state, site, unknown(mirrored), unknown(channel), partial)
 
     deliver("графік", all_sources())
     deliver("нагадування", due_reminders(state))
-    if os.environ.get("TELEGRAM_CHANNEL"):
-        # the channel is for everyone in the queue: general hours only, nothing tied to the owner
-        to = {"token": cfg["token"], "chat_id": os.environ["TELEGRAM_CHANNEL"]}
-        public = state.setdefault("public", {})
-        general = load(state_dir / "site_general.json")
-        deliver("канал: графік", schedules(public, general, backups.get("mirrored", {}), backups.get("channel", {})), to=to)
-        deliver("канал: нагадування", due_reminders(public), to=to)
     if address:
         def outages():
             data = emergency.fetch()
             yield from address_outages(private, data, address, secret, now.date())
-        deliver("адреса", outages(), quiet=True)
+        deliver("адреса", outages(), quiet=True, prefix=SOME_BUILDINGS)
     if keywords:
         def area():
             posts = announcements.parse(announcements.fetch())
