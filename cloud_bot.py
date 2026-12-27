@@ -122,12 +122,12 @@ def main(state_dir, private_dir, dry):
     now = datetime.datetime.now(ZoneInfo("Europe/Kyiv"))
     failed = []
 
-    def deliver(name, messages, quiet=False):
+    def deliver(name, messages, quiet=False, to=cfg):
         count = 0
         try:
             for text in messages:
                 if not dry:
-                    z.send(cfg, text)
+                    z.send(to, text)
                 count += 1
         except Exception as e:  # one broken source must not silence the others
             failed.append(name)
@@ -138,6 +138,8 @@ def main(state_dir, private_dir, dry):
         if not dry:
             path.write_text(json.dumps(state, ensure_ascii=False, sort_keys=True))
             private_path.write_bytes(seal(private, secret))
+
+    backups = {}
 
     def all_sources():
         def read(name, get):
@@ -154,10 +156,18 @@ def main(state_dir, private_dir, dry):
         site = load(state_dir / "site_snapshot.json")
         print(f"джерела: сайт {len(site)}, копія {len(mirrored)}, канал {len(channel)}")
         unknown = lambda values: {d: ["", h] for d, h in values.items()}
-        yield from schedules(state, site, unknown(mirrored), unknown(channel))
+        backups.update(mirrored=unknown(mirrored), channel=unknown(channel))
+        yield from schedules(state, site, **backups)
 
     deliver("графік", all_sources())
     deliver("нагадування", due_reminders(state))
+    if os.environ.get("TELEGRAM_CHANNEL"):
+        # the channel is for everyone in the queue: general hours only, nothing tied to the owner
+        to = {"token": cfg["token"], "chat_id": os.environ["TELEGRAM_CHANNEL"]}
+        public = state.setdefault("public", {})
+        general = load(state_dir / "site_general.json")
+        deliver("канал: графік", schedules(public, general, backups.get("mirrored", {}), backups.get("channel", {})), to=to)
+        deliver("канал: нагадування", due_reminders(public), to=to)
     if address:
         def outages():
             data = emergency.fetch()
