@@ -21,3 +21,6 @@ Secrets: `TELEGRAM_TOKEN`, `TELEGRAM_CHAT_ID`, `ADDRESS` (JSON with `street` and
 
 Optional secret `TELEGRAM_CHANNEL`: also post schedules and reminders to a channel where the bot is an
 admin. Address outages and area announcements are never posted there.
+
+The Worker also answers the channel's "today" and "tomorrow" buttons (Telegram webhook). It needs the
+`TELEGRAM_TOKEN` Worker secret.
